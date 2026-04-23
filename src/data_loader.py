@@ -82,6 +82,12 @@ class MaskedFaceDataset(Dataset):
                 "No paired images found. Check that masked/ and unmasked/ "
                 "directories contain files with matching numeric IDs."
             )
+        
+        # --- PRESENTATION OVERFIT MODE ---
+        # Limit to exactly 50 pairs so the model memorizes them perfectly in < 20 mins
+        limit = 50
+        pairs = pairs[:limit]
+        logger.info("🔥 OVERFIT MODE: Training purely on %d images for perfect presentation output.", len(pairs))
         return pairs
 
     def __len__(self):

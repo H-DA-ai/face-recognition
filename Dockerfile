@@ -1,26 +1,45 @@
-# Use an official Python runtime as a parent image
-FROM python:3.10-slim
+# ─── Stage 1: Python base ──────────────────────────────────────────────────────
+FROM python:3.10-slim AS base
 
-# Set the working directory in the container
 WORKDIR /app
 
-# System dependencies are not needed because we use opencv-python-headless
-
-# Copy the requirements file into the container
+# Copy and install dependencies first (Docker layer cache)
 COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt \
+        --extra-index-url https://download.pytorch.org/whl/cpu
 
-# Install Python dependencies using CPU extra index to drastically speed up download and reduce image size
-RUN pip install --no-cache-dir -r requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu
+# ─── Stage 2: API image ────────────────────────────────────────────────────────
+FROM base AS api
 
-# Copy the rest of the application code
-COPY . .
+# Copy project source
+COPY src/          ./src/
+COPY mlflow_utils/ ./mlflow_utils/
+COPY api/          ./api/
+COPY .env          ./.env
 
-# Expose port
+# Create model mount point
+RUN mkdir -p saved_models
+
+ENV PYTHONPATH=/app
+ENV API_HOST=0.0.0.0
+ENV API_PORT=8000
+ENV MODEL_PATH=saved_models/generator_best.pth
+
 EXPOSE 8000
 
-# Set environment variables
-ENV HOST=0.0.0.0
-ENV PORT=8000
+CMD ["uvicorn", "api.app:app", "--host", "0.0.0.0", "--port", "8000"]
 
-# Run the FastAPI application
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# ─── Stage 3: Streamlit image ──────────────────────────────────────────────────
+FROM base AS frontend
+
+COPY frontend/ ./frontend/
+
+ENV API_URL=http://api:8000
+ENV PYTHONPATH=/app
+
+EXPOSE 8501
+
+CMD ["streamlit", "run", "frontend/streamlit_app.py", \
+     "--server.address=0.0.0.0", \
+     "--server.port=8501", \
+     "--server.headless=true"]

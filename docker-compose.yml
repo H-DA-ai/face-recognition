@@ -1,16 +1,58 @@
-version: '3.8'
-
 services:
+
+  # ── FastAPI Inference API ───────────────────────────────────────────────────
   api:
-    build: .
-    container_name: antidisguise_api
+    image: anti-disguise-image
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: api
+    container_name: anti_disguise_api_container
     ports:
       - "8000:8000"
     volumes:
-      # Optional: Mount saved models if you want to swap them without rebuilding
-      - ./saved_models:/app/saved_models
+      - ./saved_models:/app/saved_models   # mount trained models
     environment:
       - MODEL_PATH=saved_models/generator_best.pth
-      - HOST=0.0.0.0
-      - PORT=8000
+      - API_HOST=0.0.0.0
+      - API_PORT=8000
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    restart: unless-stopped
+
+  # ── MLflow Tracking Server ─────────────────────────────────────────────────
+  mlflow:
+    image: python:3.10-slim
+    container_name: anti_disguise_mlflow_container
+    working_dir: /mlflow
+    volumes:
+      - ./mlruns:/mlflow/mlruns
+    command: >
+      sh -c "pip install mlflow --quiet &&
+             mlflow ui
+               --host 0.0.0.0
+               --port 5000
+               --backend-store-uri sqlite:///mlflow.db
+               --default-artifact-root /mlflow/mlruns"
+    ports:
+      - "5000:5000"
+    restart: unless-stopped
+
+  # ── Streamlit Frontend ────────────────────────────────────────────────────
+  frontend:
+    image: anti-disguise-frontend-image
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: frontend
+    container_name: anti_disguise_frontend_container
+    ports:
+      - "8502:8501"
+    environment:
+      - API_URL=http://api:8000
+    depends_on:
+      - api
     restart: unless-stopped
